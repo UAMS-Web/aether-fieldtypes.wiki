@@ -1,6 +1,6 @@
-Written against v0.3.0.
+Written against v0.5.0.
 
-This page documents the single-value text and number fieldtypes in `src/Fieldtypes/`: Text, Email, URL, Password, Username, Hidden, Identifier, CSS Selector, XPath, Mask Field, ZIP Code, Phone, Integer, Decimal Number (`Floatval`) and Currency. For each one it gives the handle, whether the fieldtype can be picked in form blueprints, the Control Panel options it leaves editable, the value it stores, the validation it adds and the public form partial that renders it. The behavior shared by most of them (the options and the input mask) is described once in the first section.
+This page documents the single-value text and number fieldtypes in `src/Fieldtypes/`: Text, Email, URL, Password, Username, Hidden, Identifier, CSS Selector, XPath, Mask Field, ZIP Code, Phone, Integer, Decimal Number (`Floatval`), Range and Currency. For each one it gives the handle, whether the fieldtype can be picked in form blueprints, the Control Panel options it leaves editable, the value it stores, the validation it adds and the public form partial that renders it. The behavior shared by most of them (the options and the input mask) is described once in the first section.
 
 *   [Shared behavior of the input fieldtypes](#shared-behavior-of-the-input-fieldtypes)
 *   [Text](#text)
@@ -17,6 +17,7 @@ This page documents the single-value text and number fieldtypes in `src/Fieldtyp
 *   [Phone](#phone)
 *   [Integer](#integer)
 *   [Decimal Number (Floatval)](#decimal-number-floatval)
+*   [Range](#range)
 *   [Currency](#currency)
 
 ## Shared behavior of the input fieldtypes
@@ -62,13 +63,15 @@ Where `input_mask` is editable, it is a toggle (default `false`) that enables IM
 
 1.  The field config is merged over the defaults from the fieldtype's overrides, additional fields and default preset.
 2.  If `input_mask` is exactly `true`, the value goes through the input mask path. When the Vue component sends a structure with both `masked` and `unmasked` keys, the `unmasked` text is stored if `input_mask_store_unmasked` is `true`, and the `masked` text otherwise. A plain (non-structured) value is stored as given. When `input_mask_class` is `MaskedNumber` or `MaskedRange` and the chosen value is a numeric string, it is converted to a float.
-3.  Otherwise the value goes to `normalizeValue()`, which returns the value unchanged unless a fieldtype overrides it. Of the fieldtypes on this page, only ZIP Code and Phone override it.
+3.  Otherwise the value goes to `normalizeValue()`, which returns the value unchanged unless a fieldtype overrides it. Of the fieldtypes on this page, ZIP Code, Phone, Integer and Decimal Number override it.
 
-Because the trait's `process()` replaces the parent's, Integer and Decimal Number do not cast the stored value to a number in this add-on's own code; they rely on the validation rules listed in their sections.
+Because the trait's `process()` replaces the parent's, Integer and Decimal Number restore the cast in their own `normalizeValue()`, as described in their sections.
 
 ### `pattern` and server-side validation
 
-The shared trait has a helper, `getInputValidationRules()`, that turns a configured `pattern` into a `regex:` rule. No fieldtype class in `src/Fieldtypes/` calls it from `rules()`, so on the fieldtypes below `pattern`, `minlength` and `maxlength` act through the rendered HTML attributes and the Control Panel component, not through a server-side rule added by the add-on. Server-side rules are the ones named under "Validation" in each section.
+The shared trait has a helper, `getInputValidationRules()`, that turns a configured `pattern` into a `FullMatchPattern` rule. Only Password, Username and Phone call it from `rules()`. On the other fieldtypes below, `pattern`, `minlength` and `maxlength` act through the rendered HTML attributes and the Control Panel component, not through a server-side rule added by the add-on. Server-side rules are the ones named under "Validation" in each section.
+
+`FullMatchPattern` gives the server the meaning the browser gives the HTML `pattern` attribute: the whole value has to match. The pattern is compiled as `^(?:pattern)$` (with the `D` and `u` modifiers), so a pattern without anchors, such as `[a-z]+`, still rejects `abc1`, and an alternation such as `a|bc` rejects `ab`. A pattern that is not a valid regular expression never passes silently: the field fails with "The pattern configured for this field is not a valid regular expression, so the value cannot be checked." and the pattern and the PCRE error are logged. An empty value is skipped, so `required` decides it.
 
 ## Text
 
@@ -78,7 +81,7 @@ Single-line text input that extends Statamic's core `Text` fieldtype and adds th
 *   Selectable in form blueprints: yes (inherited `$selectableInForms = true` from Statamic's `Text`).
 *   Control Panel component: `custom_text`. Icon: `form-text-field`, taken from the parent.
 *   `input_type` default: `text`; `calculation_type` default: `text`.
-*   Editable options: `placeholder`, `default`, `prepend`, `append`, `antlers`, `minlength`, `maxlength`, `autocapitalize` and `autocapitalize_setting`, `autocomplete_query` and `autocomplete`, `autocorrect`, `inputmode`, `spellcheck`, `translate`, `virtualkeyboardpolicy`, `writingsuggestions`, `debounce` (stored value updates after typing pauses instead of on every keystroke; the code comments describe it as used only by this fieldtype), `transform_case`, the dynamic default value group and the whole input mask group. `minlength`, `maxlength`, `autocapitalize`, `autocorrect` and `inputmode` reach the Control Panel input and the form partial; up to v0.3.0 the Control Panel offered them and neither applied them, and the change ships with the next release. `autocomplete_query` only decides whether `autocomplete` shows and is not passed on to the input.
+*   Editable options: `placeholder`, `default`, `prepend`, `append`, `antlers`, `minlength`, `maxlength`, `autocapitalize` and `autocapitalize_setting`, `autocomplete_query` and `autocomplete`, `autocorrect`, `inputmode`, `spellcheck`, `translate`, `virtualkeyboardpolicy`, `writingsuggestions`, `debounce` (stored value updates after typing pauses instead of on every keystroke; the code comments describe it as used only by this fieldtype), `transform_case`, the dynamic default value group and the whole input mask group. `minlength`, `maxlength`, `autocapitalize`, `autocorrect` and `inputmode` reach the Control Panel input and the form partial; before v0.5.0 the Control Panel offered them and neither applied them. `autocomplete_query` only decides whether `autocomplete` shows and is not passed on to the input.
 *   Stored value: the text entered. With the input mask on, the masked or unmasked text as described in [Value processing](#value-processing).
 *   Validation: `rules()` returns an empty list; the add-on adds no rule of its own.
 *   Form partial: `resources/views/forms/fields/text.antlers.html`. It renders an `<input>` whose `type` comes from `input_type` (default `text`), and emits `placeholder`, `maxlength` (from `character_limit`, else from `maxlength`, once), `minlength`, `autocomplete`, `autocapitalize`, `autocorrect` and `inputmode` attributes (the last three only when set to something other than `null`), the calculation attributes when `calculation_query` is on, `readonly` for `visibility: read_only`, and `required` when the field's `validate` contains `required`.
@@ -138,7 +141,7 @@ Masked single-line input.
 *   Defaults: `input_type` `password`, `autocorrect` `off`, `spellcheck` `off`, `writingsuggestions` `off`, `calculation_type` `text`. Allowed autocomplete values: `current-password` and `new-password`.
 *   Editable options: `placeholder`, `minlength`, `maxlength`, `pattern`, `autocomplete_query` and `autocomplete`, `transform_case`, the dynamic default value group and the input mask group. The instructions for `minlength`, `maxlength` and `pattern` are specific to passwords.
 *   Stored value: the value as entered. The class contains no hashing or encryption code, so what is stored depends on what consumes the submission.
-*   Validation: the class defines no `rules()`, so the add-on adds none.
+*   Validation: `rules()` returns a `FullMatchPattern` rule when `pattern` is set, so the whole value has to match, and nothing otherwise.
 *   Form partial: `resources/views/forms/fields/password.antlers.html`, which delegates to `default.antlers.html` (the rendered input type is `password`).
 
 ## Username
@@ -151,7 +154,7 @@ Account or handle input with username autocomplete semantics.
 *   Defaults: `input_type` `text`, `autocomplete_query` `on`, `autocomplete` `username` (the only allowed value), `autocapitalize` `off`, `autocorrect` `off`, `spellcheck` `off`, `writingsuggestions` `off`, `calculation_type` `text`.
 *   Editable options: `placeholder`, `default`, `minlength`, `maxlength`, `pattern`, `transform_case`, the dynamic default value group and the input mask group. The instructions for `pattern` suggest `^[a-zA-Z0-9_.-]{3,20}$` as an example.
 *   Stored value: the text entered (or masked/unmasked text with an input mask).
-*   Validation: the class defines no `rules()`, so the add-on adds none.
+*   Validation: `rules()` returns a `FullMatchPattern` rule when `pattern` is set, so the whole value has to match, and nothing otherwise.
 *   Form partial: `resources/views/forms/fields/username.antlers.html`, which delegates to `default.antlers.html`.
 
 ## Hidden
@@ -161,7 +164,7 @@ A value that is not shown to the person filling in a form. It extends Statamic's
 *   Handle: `hidden`. Class: `UAMSWeb\Aether\Fieldtypes\Fieldtypes\Hidden`. Icon: taken from the parent.
 *   Selectable in form blueprints: yes.
 *   Control Panel component: `hidden`.
-*   Defaults: `input_type` `hidden`. The `default` option is overridden to type `integer` (set in `getConfigFieldOverrides()`).
+*   Defaults: `input_type` `hidden`. The `default` option is overridden to type `text` (set in `getConfigFieldOverrides()`), so a default such as `abc-123` or `00042` is kept as typed.
 *   Editable options: `default`, `antlers` and the dynamic default value group (`calculation_query`, `calculation_type`, the formula options and `calculation_decimals`). Everything else is hidden, and no input mask options are shown.
 *   Stored value: the value as submitted or defaulted.
 *   Validation: `rules()` returns an empty list; the class states that Hidden carries no content validation rules.
@@ -213,7 +216,7 @@ Presets (the key is the value stored in the field config as `preset`):
 | `scopus_author_id` | `scopus_author_id` | digits only |
 | `taxpayer_identification_number` | `taxpayer_identification_number` | pattern `00-0000000` |
 | `ticker_symbol` | `ticker_symbol` | no mask, uppercase |
-| `va_station_id` | `va_station_id` | digits (regular expression mask `/^\d+/`) |
+| `va_station_id` | `va_station_id` | digits (regular expression mask `/^\d+$/`) |
 | `va_substation_id` | `va_substation_id` | no mask, uppercase |
 | `va_station_substation_id` | `va_station_substation_id` | no mask, uppercase |
 
@@ -296,7 +299,7 @@ Telephone input with three formats chosen by a preset.
     *   `sms-short-code`: the input cleaned by `PhoneUtil::cleanInput()`.
     *   An empty value, or one that is only `0`, is stored as an empty string.
 *   Display: `formatValueForDisplay()` formats `tel` values as international and `tel-national` as national; short codes are returned as is.
-*   Validation: `rules()` returns `InternationalPhone` for `tel`, `NationalPhone` (given the configured country, default `US`) for `tel-national`, and `SmsShortCode` for `sms-short-code`. An unknown preset adds no rule and logs a warning. See [Validation rules](Validation-rules).
+*   Validation: `rules()` returns `InternationalPhone` for `tel`, `NationalPhone` (given the configured country, default `US`) for `tel-national`, and `SmsShortCode` for `sms-short-code`. An unknown preset adds no rule and logs a warning. A `pattern` set in the blueprint other than the preset's own default is also enforced, as a `FullMatchPattern` rule against the normalized (E.164) value that is stored; the preset's default `pattern` is skipped, because the preset rule already validates that format. See [Validation rules](Validation-rules).
 *   Form partial: `resources/views/forms/fields/phone.antlers.html`, which delegates to `default.antlers.html`; the preset's `autocomplete`, `pattern`, `placeholder`, `minlength` and `maxlength` are emitted there.
 
 ```yaml
@@ -319,7 +322,7 @@ Whole-number input. It extends Statamic's core `Integer` fieldtype.
 *   Defaults: `input_type` `number`, `inputmode` `numeric`, `calculation_type` `math`, `calculation_decimals` `0`. The `default`, `min`, `max` and `step` options are integer-typed.
 *   Allowed autocomplete values: `bday-day`, `bday-month`, `bday-year`, `tel`, `tel-country-code`, `tel-national`, `tel-area-code`, `tel-local`, `tel-local-prefix`, `tel-local-suffix`, `tel-extension`, `postal-code`, `cc-number`, `cc-exp-month`, `cc-exp-year`, `cc-csc` and `one-time-code`.
 *   Editable options: `min`, `max`, `step`, `placeholder`, `default`, `prepend`, `append`, `autocomplete_query`, `autocomplete` and the dynamic default value group (`calculation_decimals` is hidden).
-*   Stored value: the add-on's value pipeline returns the submitted value unchanged. No cast to an integer happens in this class's own code.
+*   Stored value: `normalizeValue()` casts a whole number, typed or as a string such as `'42'`, to an `int`, as core's `Integer` does, and an empty value to `null`. A value that is not a whole number (`'abc'`, `'1.5'`) is returned untouched so that the `integer` rule can reject it.
 *   Validation: `rules()` returns `integer`, plus `between:<min>,<max>` when both `min` and `max` are set, `min:<min>` when only `min` is set, or `max:<max>` when only `max` is set. An empty string counts as not set.
 *   Form partial: `resources/views/forms/fields/integer.antlers.html`, which renders `<input type="number">` with `min`, `max`, `step`, `placeholder`, `autocomplete` and the calculation attributes. Its comment states that server-side `Integer::rules()` remains the authority.
 
@@ -340,12 +343,38 @@ Decimal number input. It extends Statamic's core `Floatval` fieldtype, whose own
 *   Handle: `float`. Class: `UAMSWeb\Aether\Fieldtypes\Fieldtypes\Floatval`. Title: Decimal Number. Icon: taken from the parent.
 *   Selectable in form blueprints: yes.
 *   Control Panel component: `custom_floatval`.
-*   Defaults: `input_type` `number`, `inputmode` `numeric`, `calculation_type` `math`. The `default`, `min`, `max` and `step` options are float-typed. The only allowed autocomplete value is `transaction-amount`.
+*   Defaults: `input_type` `number`, `inputmode` `decimal`, `calculation_type` `math`. The `default`, `min`, `max` and `step` options are float-typed. The only allowed autocomplete value is `transaction-amount`.
 *   Search keywords: the parent's plus `float`, `number`, `numeric`, `decimal` and `floatval`.
 *   Editable options: `min`, `max`, `step`, `placeholder`, `default`, `prepend`, `append`, `autocomplete_query`, `autocomplete` and the dynamic default value group including `calculation_decimals`.
-*   Stored value: the submitted value unchanged, as for Integer.
+*   Stored value: `normalizeValue()` casts a numeric value, typed or as a string, to a `float` and an empty value to `null`. A non-numeric value is returned untouched so that the `numeric` rule can reject it.
 *   Validation: `rules()` returns `numeric`, plus `between`, `min` or `max` from the configured bounds exactly as Integer does.
 *   Form partial: `resources/views/forms/fields/float.antlers.html`, which delegates to `default.antlers.html` (the partial name follows the `float` handle).
+
+## Range
+
+Slider input for a general numeric range. It extends Statamic's core `Range` fieldtype, which is a Control Panel fieldtype only, and makes it selectable in forms.
+
+*   Handle: `range`. Class: `UAMSWeb\Aether\Fieldtypes\Fieldtypes\Range`. Title and icon: from the parent.
+*   Selectable in form blueprints: yes (`$selectableInForms = true`).
+*   Control Panel component: `range`, which is core's own component and renders `<input type="range">` with the configured `min`, `max` and `step`.
+*   Defaults: `input_type` `range`, `min` `0`, `max` `100`, `step` `1`. The `default`, `min`, `max` and `step` options are float-typed.
+*   Editable options: `min`, `max`, `step`, `default`, `prepend` and `append`. The options that do not apply to a range input (`minlength`, `maxlength`, `pattern`, `placeholder`, `autocomplete`, `inputmode` and the input mask group) are hidden.
+*   Stored value: a number. A whole number is stored as an integer unless `min`, `max` or `step` is a decimal, in which case it is a float. An empty value is stored as `null`.
+*   Validation: `rules()` returns `numeric`, `min:<min>`, `max:<max>`, and a step rule that fails a value that is not a whole number of steps above `min`.
+*   Form partial: `resources/views/forms/fields/range.antlers.html`, which delegates to `default.antlers.html` with the input type `range`, so the form renders `<input type="range">` with `min`, `max` and `step`.
+
+Core's `star_rating` form fieldtype renders a rating and is a different fieldtype; neither it nor core's Range is changed.
+
+```yaml
+-
+  handle: satisfaction
+  field:
+    type: range
+    display: Satisfaction
+    min: 0
+    max: 10
+    step: 1
+```
 
 ## Currency
 
@@ -357,7 +386,7 @@ Monetary amount input with a currency chosen in the config. The currency symbol 
 *   `currency_type`: a required select whose options are the cases of the `UAMSWeb\Aether\Enums\Currency` enum (not part of this tree), keyed by the enum value, default `USD`.
 *   Defaults: `input_type` `text`, `inputmode` `decimal`, `spellcheck` `false`, `writingsuggestions` `false`, `autocomplete_query` `off`, `calculation_type` `math`, and a preconfigured number mask: `input_mask` `true`, `input_mask_class` `MaskedNumber`, `input_mask_store_unmasked` `true`, `input_mask_eager` `false`, `input_mask_normalizeZeros` `true`, `input_mask_overwrite` `false`, `input_mask_padFractionalZeros` `true`, `input_mask_radix` `.`, `input_mask_skipInvalid` `true`, `input_mask_thousandsSeparator` `,`. The `default` option is float-typed.
 *   Editable options: `currency_type`, `placeholder`, `default`, the dynamic default value group (without `calculation_decimals`), `input_mask_store_unmasked`, `input_mask_min` and `input_mask_max`. Both bounds are float-typed.
-*   Preload behavior: when `currency_type` is a valid enum value, the config sent to the component sets `prepend` to the currency code, sets `input_mask_scale` to the currency's minor unit (for example `0` for JPY), and, if the currency has a symbol, enables prepended text (placement `before`) or appended text (placement `after`), with a separating space when the enum says so. When `calculation_formula` is exactly `true`, `calculation_decimals` is set to the minor unit. An invalid `currency_type` leaves these values unset. The config also carries the field `handle`, and the preload result includes `fieldtype_handle`.
+*   Preload behavior: when `currency_type` is a valid enum value, the config sent to the component sets `prepend` to the currency code, sets `input_mask_scale` to the currency's minor unit (for example `0` for JPY), and, if the currency has a symbol, enables prepended text (placement `before`) or appended text (placement `after`), with a separating space when the enum says so. When `calculation_query` is `true` and `calculation_type` is `math`, `calculation_decimals` is set to the minor unit. An invalid `currency_type` leaves these values unset. The config also carries the field `handle`, and the preload result includes `fieldtype_handle`.
 *   Stored value: because `input_mask_store_unmasked` defaults to `true` and the mask class is `MaskedNumber`, a numeric unmasked value is stored as a float (for example `1234.5`). With `input_mask_store_unmasked` off, the masked text (for example `1,234.50`) is stored; a numeric string is converted to a float, and a string with a thousands separator is not numeric, so it stays text.
 *   Validation: the class defines no `rules()`, so the add-on adds none.
 

@@ -12,6 +12,7 @@
 
 **Fieldtypes**
 
+*   [Fieldtypes and core Statamic](Fieldtypes-and-core)
 *   [Text and number fieldtypes](Fieldtypes-text-and-numbers)
 *   [Choice fieldtypes](Fieldtypes-choices)
 *   [Date and time fieldtypes](Fieldtypes-dates-and-times)
